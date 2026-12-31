@@ -170,6 +170,11 @@ function activate() {
   });
 }
 
+const graph = ref(null);
+async function probeGraph() {
+  graph.value = await fetchJson('/api/atlas/models').catch(() => ({state:'offline'}));
+}
+onMounted(probeGraph);
 onMounted(load);
 </script>
 
@@ -183,6 +188,13 @@ onMounted(load);
       </div>
       <p v-else-if="data" class="current-model">当前没有可用的问答模型</p>
     </header>
+    <div v-if="graph" class="settings-notice">
+      <strong>知识图谱 · </strong>
+      <span v-if="graph.state==='healthy'">实体提取 {{ graph.chat }}　向量模型 {{ graph.embedding }}（{{ graph.provider }}）</span>
+      <span v-else>{{ graph.state==='disabled'?'未配置图谱服务':'服务暂不可用' }}</span>
+      <button type="button" class="quiet-button" @click="probeGraph">检查连接</button>
+      <a href="/atlas">管理图谱与检索方式 ↗</a>
+    </div>
     <p v-if="problem" class="settings-notice settings-error" role="alert">{{ problem }}</p>
     <p v-if="notice" class="settings-notice" role="status">{{ notice }}</p>
     <p v-if="working === 'load'" role="status">正在读取模型配置…</p>

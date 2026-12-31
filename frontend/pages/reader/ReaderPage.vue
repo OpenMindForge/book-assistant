@@ -25,7 +25,8 @@ const input = ref(null);
 const messageArea = ref(null);
 const composer = ref(null);
 const sourcePanel = ref(null);
-const draft = ref('');
+const entity = new URLSearchParams(location.hash.slice(1)).get('entity')?.slice(0, 200);
+const draft = ref(entity ? '书中如何介绍「' + entity + '」？请结合原文说明。' : '');
 const mode = ref('auto');
 const topic = ref(null);
 const busy = ref(false);
@@ -281,6 +282,7 @@ onBeforeUnmount(() => active?.abort());
 <template>
   <BookHeader><div class="reader-actions">
     <a class="back-shelf" href="/">返回书架</a>
+    <a v-if="bookId" class="back-shelf" :href="'/atlas?book='+bookId">知识图谱</a>
     <button id="open-guide" class="quiet-button" type="button" @click="openGuide()">阅读导览</button>
     <button id="new-chat" class="quiet-button" type="button" :disabled="!entries.length" @click="restart">新对话</button>
   </div></BookHeader>

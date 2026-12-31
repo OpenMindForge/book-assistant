@@ -1,7 +1,7 @@
 import { ref } from 'vue';
 
 export const readingThemes = [
-  { id: 'classic', title: '书页原色', description: '保留各页面的原有配色' },
+  { id: 'classic', title: '书页原色', description: '靛蓝书封与暖白书页' },
   { id: 'lamplight', title: '夜灯书阁', description: '靛蓝夜色与暖金灯光' },
   { id: 'forest', title: '林间书房', description: '薄荷绿与自然纸白' },
   { id: 'vellum', title: '羊皮书页', description: '暖米色与旧书棕' },
@@ -16,10 +16,9 @@ export const activeTheme = ref('classic');
 
 function applyTheme(value) {
   const id = readingThemes.some(theme => theme.id === value) ? value : 'classic';
-  if (id === 'classic') delete root.dataset.readingTheme;
-  else root.dataset.readingTheme = id;
+  root.dataset.readingTheme = id;
   activeTheme.value = id;
-  if (chrome) chrome.content = id === 'classic' ? defaultChrome : getComputedStyle(root).getPropertyValue('--read-cover').trim();
+  if (chrome) chrome.content = getComputedStyle(root).getPropertyValue('--read-cover').trim() || defaultChrome;
 }
 
 function restoreTheme() {

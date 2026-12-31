@@ -32,6 +32,7 @@ https://github.com/user-attachments/assets/400fbf9a-1e34-4ba0-bc9f-c3324968ad22
 | Put ideas into practice | Start with a reading guide, discuss a personal experience or rehearse a scenario and review your choices. |
 | Compare books | Each book responds with its own evidence. A moderator summarizes common ground, disagreements and when each recommendation applies. |
 | Configure models | Choose the default model, an OpenAI-compatible service or a local model. Test connections and set up fallback models and OCR. |
+| Explore the graph | Follow connections across books, check PDF sources and select a retrieval mode per book. |
 | Inspect a response | Search past turns, check which passages reached the model and review latency, token usage and failures. |
 
 The interface is in Chinese. This guide includes the labels you'll see on screen. Depending on your settings, external services may receive book passages or scanned pages.
@@ -65,10 +66,10 @@ The app retries transient failures up to three times before trying configured al
 ## Read your first book
 
 1. **添加书籍** (Add Book). Drop in a PDF up to 500 MB and 2,000 pages. Duplicate uploads reuse the existing book. Uploading leaves it in **待上架** (Pending).
-2. **设置加工** (Processing Settings). Group paragraphs by section, split by PDF page or preserve each paragraph. Adjust length targets, remove repeated margins or generate reading cards. Section grouping can exceed the target to keep a paragraph intact.
+2. **知识加工** (Knowledge Processing). Choose Basic for a searchable local index, Smart to also build a graph, or Custom to configure passage boundaries, reading cards and graph generation.
 3. **开始加工** (Start Processing). Follow extraction, OCR, section detection, chunking, card generation, validation and indexing. You can leave the page and return later. Started jobs resume after a restart.
-4. **加工详情** (Processing Details). Review the quality report. Download structured text, JSONL or Excel passages, and Markdown or Excel reading cards.
-5. **上架** (Publish to Shelf). This enables local reading and Q&A. Unlisting a book pauses access from reading and roundtable views while preserving its files and index.
+4. **知识加工**. Review the quality report and download indexed passages and cards. Only oversized passages are split for the graph. Their original page spans stay attached.
+5. New books are published automatically once the index passes validation. Graph extraction continues in the background. Reprocessing an unlisted book keeps it unlisted.
 
 Try asking *“How does the author distinguish assets from liabilities?”* Open a page link to read the surrounding passage. Citation checks compare quoted text with retrieved passages while ignoring whitespace. They cannot guarantee that the interpretation is correct. PDF page positions may differ from printed page numbers.
 
@@ -114,9 +115,31 @@ cd ..
 
 Use `npm run watch` in `frontend/` while editing Vue components. Refresh the page served by FastAPI to see the changes.
 
+## Optional cross-chapter retrieval
+
+Run [LightRAG Server](https://github.com/HKUDS/LightRAG) separately with an LLM and an embedding model. It must support `POST /documents/text`, `GET /documents/track_status/{track_id}` and `POST /query/data`. In the application's PowerShell session run the following commands.
+
+```powershell
+$env:BOOK_LIGHTRAG_URL = "http://127.0.0.1:9621"
+$env:BOOK_LIGHTRAG_MODE = "mix"
+# Optional graph query read timeout in seconds (1–300, default 5)
+$env:BOOK_LIGHTRAG_QUERY_TIMEOUT = "60"
+python run.py
+```
+
+Use `BOOK_LIGHTRAG_API_KEY` for an optional server key. Remote hosts require HTTPS. The default mode is `mix`. Other options are `hybrid`, `local` and `global`.
+
+Open a published book’s processing details and choose **发送切片并建图**. The page checks progress every five seconds. Single-book Q&A and roundtables continue using local retrieval while indexing. After indexing, check the retrieval span for `retrieval=lightrag+local`, `graph_hits` and `graph_mode`. Only local passages matching this book and revision can supply quotes and page numbers. Failures and missing markers fall back to local results. Rebuild after passage changes.
+
+When configured, **Smart** is the default for new books. Select **Basic** to skip graph submission. The percentage covers extraction only. Merging and indexing follow.
+
+**Workspace controls** affect other documents. Pausing stops the active batch. Resuming retries failed, interrupted and pending documents and may incur additional charges. Cached work can be reused, but exact checkpoint recovery is not guaranteed. Select local retrieval to disable graph queries for just one book.
+
+Indexing sends the full text passages. Enabled queries send the search question. Use a trusted service and check its model providers’ retention and pricing. Shared graphs may mix entities across books. Use separate instances for sensitive collections. Pausing or unpublishing does not delete remote data. Manage old indexes on the server. Leave the URL unset to disable the integration.
+
 ## Project timeline
 
-The in-app update history covers December 5–12, 2026. Git history starts on December 13. Expand a date to see each change in order.
+This timeline follows the in-app release notes in Beijing time. Expand earlier dates for details.
 
 <details>
 <summary><strong>2026-12-05 · Designing answers with page references</strong> (1 change)</summary>
@@ -202,9 +225,23 @@ The in-app update history covers December 5–12, 2026. Git history starts on De
 
 </details>
 
-### 2026-12-13 · GitHub repository and bilingual documentation
+### 2026-12-13 · Bilingual guides
 
-- The initial repository included the application, web interface, documentation and tests.
-- Chinese and English guides added a six-minute walkthrough with English subtitles and chapter timestamps.
-- Both guides added a feature overview and a chronological history of the project.
-- Embedded the full walkthrough in both READMEs and kept the original MP4 available for download.
+- Both guides now include a feature overview, setup instructions and project timeline.
+
+### 2026-12-23 · Repository release and video walkthrough
+
+- Watch the walkthrough in either README, jump to a chapter or download the original video.
+
+### 2026-12-30 · Graph exploration and retrieval
+
+- Explore connections across books, filter by entity type and open a question in the reader.
+- Choose local, graph-first or mixed retrieval per book. Reading and roundtables fall back to local text if the graph is unavailable.
+- Check graph models in settings and inspect entity, relationship and passage counts in retrieval traces.
+
+### 2026-12-31 · Automated processing and graph jobs
+
+- Basic mode publishes books locally after validation. Smart mode builds a graph in the background. Custom mode exposes slicing, card and graph options.
+- New graphs preserve passage boundaries and page spans, including when long passages split. Name matches are labeled when direct references are unavailable.
+- Track extraction progress, elapsed time and interruptions. Confirm before stopping a batch or retrying workspace jobs.
+- The graph, progress indicators and navigation follow all five themes. Indexed books open with settings collapsed.

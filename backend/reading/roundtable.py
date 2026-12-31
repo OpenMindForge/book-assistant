@@ -10,6 +10,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StringConstraints, ValidationError, field_validator
 
+from backend.reading.graph import augment
 from backend.observability.diagnostics import book_ref, exception_location, log_input, log_output, observe_span, trace_span, validation_fields
 from backend.reading.learning import SourceRequest, verified_sources
 
@@ -83,9 +84,10 @@ def read_json(reply, schema):
     return schema.model_validate_json(reply)
 
 
-def retrieve(shelf, book_id, question, previous):
+def retrieve(shelf, book_id, question, previous, attributes=None):
     library = shelf.library(book_id)
     passages = library.search(question, previous, guided=bool(previous))
+    passages = augment(shelf, book_id, library, question, passages, attributes if attributes is not None else {})
     facets = [part.strip() for part in re.split(r"[，。！？；,;?!\n]+", question) if len(part.strip()) >= 6]
     if len(facets) > 1 and not re.search(r"第\s*\d{1,6}\s*页", question):
         # Preserve whole-question hits and give shorter aspects of the question a chance to surface.
@@ -195,7 +197,7 @@ async def discuss(shelf, books, discussion, complete):
                         log_input("roundtable.retrieve", book=book_ref(book_id), question_chars=len(discussion.question),
                                   followup=bool(discussion.previous_question))
                         evidence[book_id] = await asyncio.to_thread(
-                            retrieve, shelf, book_id, discussion.question, discussion.previous_question or "")
+                            retrieve, shelf, book_id, discussion.question, discussion.previous_question or "", search.attributes)
                         search.attributes["candidates"] = len(evidence[book_id])
                         observe_span(output={"passages": [{"id": p.id, "section": p.title, "pdf_pages": list(p.pages)}
                                                          for p in evidence[book_id]]})

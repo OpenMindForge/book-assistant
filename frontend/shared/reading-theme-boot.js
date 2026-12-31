@@ -1,4 +1,5 @@
 // Apply a saved palette before the page's styles are painted.
+document.documentElement.dataset.readingTheme = 'classic';
 try {
   const saved = localStorage.getItem('book-assistant.reading-theme');
   if (['lamplight', 'forest', 'vellum', 'ink'].includes(saved)) {

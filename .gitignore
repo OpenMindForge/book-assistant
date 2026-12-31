@@ -31,3 +31,12 @@ frontend/node_modules/
 *.dump
 *.har
 *.jsonl
+
+# Local knowledge graph storage and launch credentials
+rag_storage/
+lightrag-local/
+local.bin
+web-password.bin
+*.track
+*.err
+*.out

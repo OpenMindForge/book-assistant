@@ -16,6 +16,7 @@ from backend.books.errors import ImportProblem
 from backend.books.ingest import extract_book
 from backend.books.pipeline import ARTIFACTS, ProcessingOptions
 from backend.reading.library import Library
+from backend.books.knowledge import GraphSubmission
 
 
 DEFAULT_ID = "carnegie"
@@ -72,11 +73,16 @@ class Shelf:
                          len(library.passages), pages, pages, json.dumps(DEFAULT_QUESTIONS, ensure_ascii=False)))
             recovered = db.execute("UPDATE books SET status = 'queued', stage = 'queued', pages_done = 0 WHERE status = 'processing'").rowcount
             pending = db.execute("SELECT id FROM books WHERE status = 'queued' ORDER BY rowid").fetchall()
+            graphs = db.execute("SELECT id FROM books WHERE graph_queue='pending' AND published=1 AND status='ready'").fetchall()
             total = db.execute("SELECT COUNT(*) FROM books").fetchone()[0]
 
         # PyMuPDF jobs run sequentially; SQLite uses independent connections for progress and reads.
         self.workers = ThreadPoolExecutor(max_workers=1, thread_name_prefix="book-import")
         LOG.info("shelf.open books=%s queued=%s recovered=%s", total, len(pending), recovered)
+        self.graph_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="book-graph")
+        self.submit_graph = GraphSubmission(self)
+        for row in graphs:
+            self.graph_worker.submit(self.submit_graph, row["id"])
         for row in pending:
             self.enqueue(row["id"])
 
@@ -100,6 +106,7 @@ class Shelf:
                 WHERE published = 1 AND passages = 0 AND status IN ('uploaded', 'queued', 'processing', 'failed')""")
         for column, declaration in (
             ("processing_options", "TEXT NOT NULL DEFAULT '{}'"),
+            ("graph_queue", "TEXT NOT NULL DEFAULT ''"),
             ("generation", "TEXT NOT NULL DEFAULT ''"),
             ("step_done", "INTEGER NOT NULL DEFAULT 0"),
             ("step_total", "INTEGER NOT NULL DEFAULT 0"),
@@ -203,15 +210,15 @@ class Shelf:
             if bool(row["published"]) != published:
                 if published and not row["passages"]:
                     raise PublicationProblem("加工完成并通过索引校验后，即可上架这本书。")
-                row = db.execute("""UPDATE books SET published = ?, ever_published = MAX(ever_published, ?)
-                    WHERE id = ? RETURNING *""", (published, published, book_id)).fetchone()
+                row = db.execute("""UPDATE books SET published = ?, ever_published = MAX(ever_published, ?), graph_queue = CASE WHEN ? THEN graph_queue ELSE '' END
+                    WHERE id = ? RETURNING *""", (published, published, published, book_id)).fetchone()
         return self.serialize(row)
 
     def retry(self, book_id):
         with self.transaction() as db:
             updated = db.execute("""UPDATE books SET status = 'queued', stage = 'queued', pages_done = 0,
                 step_done = 0, step_total = 0, error = '' WHERE id = ?
-                AND (status = 'failed' OR (status = 'ready' AND review_pages <> '[]'))""",
+                AND graph_queue <> 'pending' AND (status = 'failed' OR (status = 'ready' AND review_pages <> '[]'))""",
                 (book_id,)).rowcount
         if updated:
             LOG.info("import.retry book=%s", book_ref(book_id))
@@ -221,8 +228,8 @@ class Shelf:
     def start_processing(self, book_id, options):
         with self.transaction() as db:
             updated = db.execute("""UPDATE books SET status = 'queued', stage = 'queued', pages_done = 0,
-                step_done = 0, step_total = 0, error = '', processing_options = ?
-                WHERE id = ? AND status IN ('uploaded', 'failed', 'ready')""",
+                step_done = 0, step_total = 0, error = '', graph_queue = '', processing_options = ?
+                WHERE id = ? AND graph_queue <> 'pending' AND status IN ('uploaded', 'failed', 'ready')""",
                 (options.model_dump_json(), book_id)).rowcount
         if updated:
             LOG.info("import.requested book=%s strategy=%s cards=%s", book_ref(book_id), options.strategy, options.cards)
@@ -318,11 +325,21 @@ class Shelf:
                 with self.lock:
                     with self.transaction() as db:
                         db.execute("""UPDATE books SET status = 'ready', stage = 'ready', passages = ?, generation = ?,
-                            questions = ?, review_pages = ?, ocr_pages = ?, error = ?
+                            questions = ?, review_pages = ?, ocr_pages = ?, error = ?,
+                            published = MAX(published, ? AND NOT ever_published),
+                            ever_published = MAX(ever_published, ?),
+                            graph_queue = CASE WHEN ? AND (published OR NOT ever_published) THEN 'pending' ELSE '' END
                             WHERE id = ?""", (count, generation, json.dumps(questions, ensure_ascii=False),
-                                             json.dumps(review), ocr_pages, ocr_error, book_id))
+                                             json.dumps(review), ocr_pages, ocr_error,
+                                             options.mode != "manual", options.mode != "manual", options.wants_graph, book_id))
                     published = True
                     self.cache_index(book_id, index)
+            if options.wants_graph and not self.stopping.is_set():
+                try:
+                    self.graph_worker.submit(self.submit_graph, book_id)
+                except RuntimeError:
+                    # Shutdown raced with publication. Startup drains the durable queue.
+                    pass
             LOG.info("import.complete book=%s passages=%s ocr_pages=%s review_pages=%s time_ms=%s",
                      ref, count, ocr_pages, len(review), elapsed_ms(started))
             job.attributes.update(outcome="partial" if review else "ready", passages=count, review_pages=len(review))
@@ -364,3 +381,4 @@ class Shelf:
     def close(self):
         self.stopping.set()
         self.workers.shutdown(wait=True, cancel_futures=True)
+        self.graph_worker.shutdown(wait=True, cancel_futures=True)

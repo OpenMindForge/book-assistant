@@ -135,3 +135,18 @@
   .workshop-hero-actions { margin-top: 12px; }
   .workshop h1 { font-size: 26px; }
 }
+
+.knowledge-flow, .knowledge-summary {display:flex;align-items:center;gap:16px;flex-wrap:wrap;list-style:none;margin:16px 0 0;padding:20px;border:1px solid var(--read-line);border-radius:14px;background:var(--read-sheet)}
+.knowledge-flow li {flex:1 1 180px;display:flex;align-items:center;gap:12px}
+.knowledge-flow li>span {display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--read-tint);color:var(--read-accent);font-weight:700}
+.knowledge-flow small,.knowledge-modes small {display:block;color:var(--read-muted);margin-top:4px}
+.knowledge-summary {justify-content:space-between}
+.knowledge-summary p {margin:5px 0 0}
+.knowledge-modes {display:grid;gap:10px;margin:0 0 18px}
+.knowledge-modes label {display:flex;align-items:center;gap:12px;padding:14px;border:1px solid var(--read-line);border-radius:10px;cursor:pointer}
+.knowledge-modes .chosen {background:var(--read-tint);border-color:var(--read-accent)}
+.workshop input {accent-color:var(--read-accent)}
+.workshop-layout.summary-only {grid-template-columns:1fr}
+.workshop-config .workshop-submit {flex-wrap:wrap}
+.workshop .graph-panel a {color:var(--read-accent)}
+@media(max-width:560px){.knowledge-flow li{flex-basis:40%;font-size:.86rem}.knowledge-flow{padding:14px;gap:14px 8px}.knowledge-flow li>span{width:26px;height:26px}}

@@ -1,6 +1,7 @@
 import { createApp } from 'vue';
 
 const pages = {
+  atlas: () => import('../pages/atlas/AtlasPage.vue'),
   'session-observation': () => import('../pages/session-observation/SessionPage.vue'),
   shelf: () => import('../pages/shelf/ShelfPage.vue'),
   updates: () => import('../pages/updates/UpdatesPage.vue'),

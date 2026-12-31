@@ -32,6 +32,42 @@ def sample_pdf():
 
 
 class BookProcessingTest(unittest.IsolatedAsyncioTestCase):
+    async def test_knowledge_modes_publish_without_browser(self):
+        for mode, graph in [("smart", True), ("basic", False), ("custom", True), ("custom", False)]:
+            with self.subTest(mode=mode, graph=graph), TemporaryDirectory() as directory, patch.dict(
+                    os.environ, BOOK_LIGHTRAG_URL="http://localhost:9621"), patch(
+                    "backend.reading.graph.GraphIndex.request", return_value={"track_id":"fixture"}) as send:
+                root = Path(directory)
+                shelf = Shelf(root, root/"classic.pdf", root/"classic.jsonl")
+                try:
+                    with patch.object(app.state, "shelf", shelf, create=True):
+                        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
+                                                     base_url="http://localhost") as api:
+                            upload = await api.post("/api/books?filename=fixture.pdf", content=sample_pdf(),
+                                                    headers={"Content-Type":"application/pdf"})
+                            key = upload.json()["book"]["id"]
+                            response = await api.post(f"/api/books/{key}/processing", json={
+                                "mode":mode, "include_graph":graph, "strategy":"paragraph"})
+                            self.assertEqual(response.status_code, 202)
+                    for _ in range(200):
+                        book = shelf.get(key)
+                        if book["status"]=="ready" and not book["graph_queue"]:
+                            break
+                        await asyncio.sleep(.02)
+                    self.assertTrue(book["published"])
+                    self.assertEqual(send.call_count, int(graph))
+                    if graph:
+                        body = send.call_args.args[1]
+                        params = body["chunking"]["params"]
+                        self.assertTrue(params["split_by_character_only"])
+                        chunks = body["text"].split(params["split_by_character"])
+                        self.assertEqual(len(chunks), book["passages"])
+                        for n, passage in enumerate(shelf.library(key).passages):
+                            self.assertIn(f":{n}] [PDF:{passage.pages[0]}-{passage.pages[1]}]", chunks[n])
+                            self.assertIn(passage.text, chunks[n])
+                finally:
+                    shelf.close()
+
     def test_semantic_slicing_preserves_paragraphs_and_chapter_boundaries(self):
         paragraphs = [
             {"section": ("Chapter One",), "page": 1, "printed": "i", "text": "甲" * 70, "heading": False},

@@ -69,7 +69,7 @@ onMounted(() => dialog.value.showModal());
       </section>
     </div>
     <footer class="supplement-footer">
-      <a class="supplement-workshop" :href="`${book.reader_url}/processing`">查看加工详情 <span aria-hidden="true">↗</span></a>
+      <a class="supplement-workshop" :href="`${book.reader_url}/processing`">查看知识加工 <span aria-hidden="true">↗</span></a>
       <button v-if="canRetry && !running" class="send" type="button" :disabled="busy" @click="emit('retry')">
         {{ busy ? '正在提交…' : '开始补录' }}
       </button>

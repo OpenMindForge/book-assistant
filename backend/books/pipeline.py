@@ -15,6 +15,14 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 class ProcessingOptions(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    # Older clients keep their separate publication step.
+    mode: Literal["manual", "basic", "smart", "custom"] = "manual"
+    include_graph: bool = False
+
+    @property
+    def wants_graph(self):
+        return self.mode == "smart" or (self.mode == "custom" and self.include_graph)
+
     strategy: Literal["semantic", "page", "paragraph"] = "semantic"
     min_chars: int = Field(default=280, ge=80, le=1500)
     max_chars: int = Field(default=650, ge=160, le=2500)

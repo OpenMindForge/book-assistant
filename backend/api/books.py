@@ -1,8 +1,10 @@
 import hashlib
 import logging
+import os
 import tempfile
 from pathlib import Path
 from time import monotonic
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import FileResponse, RedirectResponse
@@ -13,7 +15,9 @@ from backend.books.pipeline import ARTIFACTS, ProcessingOptions
 from backend.books.shelf import DEFAULT_ID, PublicationProblem, Shelf
 from backend.config import FRONTEND, MAX_UPLOAD, UPLOAD_LIMIT_DETAIL
 from backend.observability.diagnostics import book_ref, elapsed_ms, log_input, log_output
+from backend.reading.graph import GRAPH_ERRORS, BuildConflict, GraphIndex
 from backend.reading.learning import build_guide
+from backend.reading.atlas import project_graph
 
 
 router = APIRouter()
@@ -168,6 +172,7 @@ def book_detail(book_id: str, request: Request):
     if not profile.configured:
         profile = next(iter(models.candidates()), profile)
     return {**get_book(request.app.state.shelf, book_id), "model_configured": profile.configured,
+            "graph_available": bool(os.getenv("BOOK_LIGHTRAG_URL", "").strip()),
             "model_label": profile.label if profile.configured else None}
 
 
@@ -211,6 +216,8 @@ def retry_book(book_id: str, request: Request):
 def start_processing(book_id: str, options: ProcessingOptions, request: Request):
     shelf = request.app.state.shelf
     get_book(shelf, book_id)
+    if options.wants_graph and not os.getenv("BOOK_LIGHTRAG_URL", "").strip():
+        raise HTTPException(409, "知识图谱服务尚未配置，请先选择基础模式。")
     log_input("api.books.processing", book=book_ref(book_id), **options.model_dump())
     if not shelf.start_processing(book_id, options):
         raise HTTPException(409, "这本书已经在加工队列中。")
@@ -255,3 +262,87 @@ def cover(book_id: str, request: Request):
 def guide(book_id: str, request: Request):
     book = get_book(request.app.state.shelf, book_id, ready=True)
     return build_guide(book, request.app.state.shelf.library(book_id))
+
+
+@router.post("/api/books/{book_id}/graph/{action}")
+def graph_action(request: Request, book_id: str, action: Literal["status", "start", "stop", "mix", "hybrid", "pause-build", "resume-build"]):
+    if request.headers.get("X-Book-Graph") != "1":
+        raise HTTPException(403, "请从加工详情页操作。")
+    shelf = request.app.state.shelf
+    get_book(shelf, book_id, ready=True)
+    if not os.getenv("BOOK_LIGHTRAG_URL", "").strip():
+        return {"state": "disabled"}
+    if action in {"pause-build", "resume-build"} and request.headers.get("X-Graph-Scope") != "workspace":
+        raise HTTPException(403, "请确认操作会影响整个建图工作区。")
+    graph = GraphIndex(shelf, book_id, shelf.library(book_id))
+    try:
+        return {"state": graph.update(action, monitor=True), "mode": graph.mode, "progress": graph.progress}
+    except BuildConflict as exc:
+        raise HTTPException(409, str(exc)) from None
+    except GRAPH_ERRORS:
+        raise HTTPException(502, "暂时无法读取知识图谱，请稍后重试。原文问答仍可使用。") from None
+
+
+@router.get("/atlas", include_in_schema=False)
+def atlas_page():
+    return FileResponse(FRONTEND / "pages/atlas/index.html", headers={"Cache-Control": "no-cache"})
+
+
+@router.get("/api/atlas/models")
+def graph_models(request: Request):
+    client = GraphIndex(request.app.state.shelf, "configuration", None)
+    if not client.url:
+        return {"state": "disabled"}
+    try:
+        result = client.request("/health")
+        config = result["configuration"]
+        return {"state": result["status"], "chat": config["llm_model"],
+                "embedding": config["embedding_model"], "provider": config["embedding_binding"]}
+    except GRAPH_ERRORS:
+        return {"state": "offline"}
+
+
+@router.get("/api/atlas")
+def atlas(request: Request, focus: str = Query("", max_length=200)):
+    from urllib.parse import quote
+
+    shelf = request.app.state.shelf
+    books, versions, mappings = [], {}, {}
+    client = None
+    for book in shelf.all():
+        if not book["can_read"]:
+            continue
+        key = book["id"]
+        graph = GraphIndex(shelf, key, None)
+        state = "disabled" if not graph.url else "idle"
+        if graph.path and graph.path.is_file():
+            try:
+                graph.library = shelf.library(key)
+                state = graph.update(monitor=True)
+                if state in {"ready", "paused"}:
+                    versions[f"book-{graph.version}.txt"] = key
+                    if graph.sources.get("document"):
+                        mappings[graph.sources["document"]] = (key, graph.sources["ids"])
+                    client = graph
+            except GRAPH_ERRORS:
+                state = "offline"
+        books.append(dict(id=key, title=book["title"], state=state, mode=graph.mode, progress=graph.progress))
+    view = dict(books=books, nodes=[], edges=[], truncated=False)
+    if client:
+        try:
+            label = quote(focus, safe="") if focus else "*"
+            raw = client.request(f"/graphs?label={label}&max_depth=2&max_nodes=1000")
+            view.update(project_graph(raw, versions, mappings))
+        except GRAPH_ERRORS:
+            view["offline"] = True
+    return view
+
+
+@router.get("/api/books/{book_id}/mentions")
+def mentions(request: Request, book_id: str, name: str = Query(min_length=1, max_length=200),
+             chunks: list[str] = Query(default=[], max_length=5)):
+    from backend.reading.atlas import matches
+
+    shelf = request.app.state.shelf
+    get_book(shelf, book_id, ready=True)
+    return matches(shelf.library(book_id), name, chunks)

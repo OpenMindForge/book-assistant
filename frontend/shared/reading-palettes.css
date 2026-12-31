@@ -27,7 +27,9 @@
   --read-secondary: #8a4e35; --read-danger: #923f46;
   --read-wood: #ebd2b5; --read-wood-edge: #aa8470;
 }
-[data-theme-preview="classic"] {
+:is(html[data-reading-theme="classic"], [data-theme-preview="classic"]) {
+  --read-action-ink: #fffdf6; --read-glow: #655078; --read-secondary: #835336;
+  --read-danger: #973743; --read-wood: #e8bf90; --read-wood-edge: #996449;
   --read-paper: #e9eaf1; --read-sheet: #fffdf6; --read-ink: #262843;
   --read-accent: #544585; --read-cover: #171a35; --read-trim: #f3ca92;
 }

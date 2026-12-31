@@ -86,7 +86,7 @@ function escapeManagement(event) {
         <span>查看进度</span><span class="book-processing-arrow" aria-hidden="true">↗</span>
       </button>
       <a v-else class="book-processing" :href="`${book.reader_url}/processing`">
-        <span>{{ running ? '查看进度' : book.status === 'uploaded' ? '设置加工' : failed ? '查看并重试' : '加工详情' }}</span>
+        <span>{{ running ? '查看进度' : book.status === 'uploaded' ? '知识加工' : failed ? '查看并重试' : '知识加工' }}</span>
         <span class="book-processing-arrow" aria-hidden="true">↗</span>
       </a>
       <details ref="management" class="book-management" @focusout="dismissManagement" @keydown.esc="escapeManagement">

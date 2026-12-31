@@ -7,6 +7,7 @@ from time import monotonic
 import httpx
 from pydantic import ValidationError
 
+from backend.reading.graph import augment
 from backend.observability.diagnostics import (book_ref, elapsed_ms, exception_location, log_input, log_output,
                                                observe_span, trace_span, upstream_request_id, validation_fields)
 from backend.reading.answers import Question, checked_answer, local_practice_prompt, stream_model
@@ -69,6 +70,9 @@ async def retrieve(shelf, book_id, request, topic, learning_path, practice, star
                             "history_messages": min(len(previous_questions), context_turns)})
         library = await asyncio.to_thread(shelf.library, book_id)
         passages = await asyncio.to_thread(library.search, query, previous, guided=request.mode != "ask")
+        if request.mode != "overview" and not practice:
+            passages = await asyncio.to_thread(augment, shelf, book_id, library, query, passages,
+                                               retrieval.attributes)
         anchors = [library.by_id[cid] for cid in practice.source_ids[:4] if cid in library.by_id] if practice else []
         if request.mode == "overview":
             anchors = [library.by_id[item["id"]] for section in learning_path["topics"] for item in section["sources"][:2]]

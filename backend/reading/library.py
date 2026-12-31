@@ -1,9 +1,11 @@
+import hashlib
 import json
 import math
 import re
 import unicodedata
 from collections import Counter
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 
 
@@ -126,6 +128,11 @@ class Library:
         size = len(self.passages)
         self.idf = {token: math.log1p((size - frequency + 0.5) / (frequency + 0.5))
                     for token, frequency in counts.items()}
+
+    @cached_property
+    def graph_revision(self):
+        rows = [(p.id, p.chapter, p.title, p.pages, p.text) for p in self.passages]
+        return hashlib.sha256(json.dumps(rows, ensure_ascii=False).encode()).hexdigest()
 
     def search(self, question: str, previous: str = "", *, guided: bool = False) -> list[Passage]:
         page = re.search(r"第\s*(\d{1,6})\s*页", question)

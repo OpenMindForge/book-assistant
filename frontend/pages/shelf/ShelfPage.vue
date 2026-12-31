@@ -28,7 +28,7 @@ const reviewError = ref('');
 let reviewTrigger;
 const publicationUpdates = reactive(new Set());
 const tabGroup = ref(null);
-const help = 'PDF 会先保存到「待上架」。加工完成后可以上架并启用问答。';
+const help = '上传后选择知识加工模式，校验通过后自动上架。';
 const upload = reactive({ file: null, book: null, pending: false,
   title: '', author: '', progress: 0, fileNote: '', note: help, error: '' });
 const shelfCounts = computed(() => {
@@ -152,12 +152,15 @@ async function submit() {
       dialog.value.close();
     } else {
       const { book, duplicate } = await submitPdf(upload.file);
+      if (!duplicate) {
+        dialog.value.close();
+        window.location.assign(book.reader_url + '/processing');
+        return;
+      }
       books.value = [book, ...books.value.filter(item => item.id !== book.id)];
       query.value = '';
       selectView(book.shelf_state);
-      notice.value = duplicate
-        ? `《${book.title}》已在「${tabs.find(tab => tab.id === book.shelf_state).label}」中。`
-        : `《${book.title}》已上传到「待上架」。可以打开原书，或选择「设置加工」。`;
+      notice.value = `《${book.title}》已在「${tabs.find(tab => tab.id === book.shelf_state).label}」中。`;
       dialog.value.close();
     }
     refresh();
@@ -237,6 +240,10 @@ onBeforeUnmount(() => { clearTimeout(timer); request?.abort(); window.removeEven
 <template>
   <BookHeader>
     <nav class="shelf-tools" aria-label="书架工具">
+      <a href="/atlas">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="3"/><circle cx="5" cy="18" r="3"/><circle cx="19" cy="18" r="3"/><path d="M10 8 6 15M14 8l4 7M8 18h8"/></svg>
+        知识图谱
+      </a>
       <a href="/session-observation" class="shelf-sessions">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M5 3.5h14a2.5 2.5 0 0 1 2.5 2.5v9a2.5 2.5 0 0 1-2.5 2.5h-8l-5.5 4v-4H5A2.5 2.5 0 0 1 2.5 15V6A2.5 2.5 0 0 1 5 3.5Z"/>
